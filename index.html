@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeoSolid — Pirâmide 3D Interativa</title>
+
+  <!-- Three.js via CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <!-- Google Fonts: Outfit + Space Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+
+  <style>
+    /* =============================================
+       RESET & VARIABLES
+    ============================================= */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #080c14;
+      --surface:   rgba(15,22,40,0.75);
+      --border:    rgba(100,180,255,0.15);
+      --glow:      rgba(80,160,255,0.08);
+
+      --base:      #f59e0b;   /* amber  */
+      --face:      #3b82f6;   /* blue   */
+      --vertex:    #ec4899;   /* pink   */
+      --edge:      #22d3ee;   /* cyan   */
+      --height:    #a78bfa;   /* violet */
+      --apothem:   #34d399;   /* green  */
+
+      --text:      #e2e8f0;
+      --muted:     #64748b;
+      --accent:    #60a5fa;
+
+      --radius:    14px;
+      --blur:      24px;
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Outfit', sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    /* =============================================
+       CANVAS
+    ============================================= */
+    #canvas-wrapper {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+    }
+    #canvas-wrapper canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    /* =============================================
+       GRID OVERLAY GRADIENT (vignette)
+    ============================================= */
+    .vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: radial-gradient(ellipse at center,
+        transparent 40%,
+        rgba(8,12,20,0.65) 100%);
+    }
+
+    /* =============================================
+       HEADER
+    ============================================= */
+    header {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 24px;
+      background: rgba(8,12,20,0.7);
+      backdrop-filter: blur(var(--blur));
+      border-bottom: 1px solid var(--border);
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .logo-icon {
+      width: 34px; height: 34px;
+      background: linear-gradient(135deg, var(--accent), var(--height));
+      clip-path: polygon(50% 0%, 0% 100%, 100% 100%);
+      filter: drop-shadow(0 0 8px var(--accent));
+    }
+    .logo-text {
+      font-weight: 900;
+      font-size: 1.25rem;
+      letter-spacing: -0.5px;
+      background: linear-gradient(90deg, #fff, var(--accent));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .logo-sub {
+      font-size: .65rem;
+      color: var(--muted);
+      font-family: 'Space Mono', monospace;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      margin-top: -2px;
+    }
+
+    .header-controls {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    /* pill buttons */
+    .btn {
+      padding: 7px 16px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: 'Outfit', sans-serif;
+      font-size: .8rem;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      transition: all .2s;
+      white-space: nowrap;
+    }
+    .btn:hover {
+      border-color: var(--accent);
+      background: rgba(96,165,250,0.12);
+      box-shadow: 0 0 12px rgba(96,165,250,0.2);
+    }
+    .btn.active {
+      background: var(--accent);
+      color: #000;
+      border-color: var(--accent);
+    }
+
+    /* =============================================
+       LEFT PANEL — Part list
+    ============================================= */
+    #part-list {
+      position: fixed;
+      left: 16px;
+      top: 72px;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: calc(100vh - 90px);
+      overflow-y: auto;
+    }
+
+    .part-chip {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      backdrop-filter: blur(var(--blur));
+      cursor: pointer;
+      transition: all .2s;
+      font-size: .8rem;
+      font-weight: 600;
+    }
+    .part-chip:hover, .part-chip.active {
+      transform: translateX(4px);
+    }
+    .part-chip .dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* =============================================
+       RIGHT PANEL — Info box
+    ============================================= */
+    #info-panel {
+      position: fixed;
+      right: 16px;
+      top: 72px;
+      z-index: 10;
+      width: 300px;
+      max-height: calc(100vh - 160px);
+      overflow-y: auto;
+      background: rgba(10,16,30,0.8);
+      backdrop-filter: blur(var(--blur));
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      transition: transform .35s cubic-bezier(.4,0,.2,1), opacity .35s;
+    }
+    #info-panel.hidden {
+      transform: translateX(340px);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .info-color-bar {
+      height: 4px;
+      border-radius: 4px;
+      margin-bottom: 16px;
+    }
+    .info-tag {
+      display: inline-block;
+      font-family: 'Space Mono', monospace;
+      font-size: .65rem;
+      padding: 2px 8px;
+      border-radius: 4px;
+      margin-bottom: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .info-name {
+      font-size: 1.4rem;
+      font-weight: 900;
+      margin-bottom: 8px;
+      line-height: 1.2;
+    }
+    .info-def {
+      font-size: .85rem;
+      color: #94a3b8;
+      line-height: 1.6;
+      margin-bottom: 14px;
+    }
+
+    .info-section-title {
+      font-family: 'Space Mono', monospace;
+      font-size: .65rem;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .info-formula {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: 'Space Mono', monospace;
+      font-size: .8rem;
+      color: var(--accent);
+      margin-bottom: 14px;
+      word-break: break-word;
+    }
+    .info-example {
+      font-size: .82rem;
+      color: #94a3b8;
+      line-height: 1.6;
+      padding: 10px 12px;
+      background: rgba(255,255,255,0.03);
+      border-left: 3px solid var(--border);
+      border-radius: 0 8px 8px 0;
+    }
+
+    /* =============================================
+       BOTTOM — Curiosidades panel
+    ============================================= */
+    #curiosidades {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      width: min(560px, calc(100vw - 32px));
+      background: rgba(10,16,30,0.8);
+      backdrop-filter: blur(var(--blur));
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      transition: opacity .3s, transform .3s;
+    }
+    #curiosidades.hidden {
+      opacity: 0;
+      transform: translateX(-50%) translateY(80px);
+      pointer-events: none;
+    }
+    .cur-icon {
+      font-size: 1.5rem;
+      flex-shrink: 0;
+    }
+    .cur-label {
+      font-family: 'Space Mono', monospace;
+      font-size: .6rem;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--muted);
+    }
+    .cur-text {
+      font-size: .82rem;
+      color: var(--text);
+      line-height: 1.5;
+    }
+    #cur-prev, #cur-next {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 50%;
+      width: 28px; height: 28px;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      font-size: .9rem;
+      transition: all .2s;
+    }
+    #cur-prev:hover, #cur-next:hover {
+      border-color: var(--accent);
+      background: rgba(96,165,250,0.12);
+    }
+
+    /* =============================================
+       TOOLTIP (hover label over 3D)
+    ============================================= */
+    #tooltip {
+      position: fixed;
+      z-index: 20;
+      pointer-events: none;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: .78rem;
+      font-weight: 700;
+      background: rgba(8,12,20,0.9);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      white-space: nowrap;
+      transition: opacity .15s;
+      opacity: 0;
+    }
+
+    /* =============================================
+       MODE badge
+    ============================================= */
+    #mode-badge {
+      position: fixed;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      font-family: 'Space Mono', monospace;
+      font-size: .65rem;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--muted);
+      pointer-events: none;
+    }
+
+    /* =============================================
+       SCROLLBAR
+    ============================================= */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    /* =============================================
+       RESPONSIVE
+    ============================================= */
+    @media (max-width: 600px) {
+      #info-panel { width: calc(100vw - 32px); right: 16px; top: auto; bottom: 100px; max-height: 42vh; }
+      #part-list { flex-direction: row; flex-wrap: wrap; left: 8px; right: 8px; top: 60px; }
+      header { padding: 10px 12px; }
+      .logo-sub { display: none; }
+      .btn { padding: 6px 10px; font-size: .72rem; }
+      #curiosidades { bottom: 8px; }
+    }
+
+    /* =============================================
+       LABEL CANVAS (names overlay)
+    ============================================= */
+    #label-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ==================== CANVAS ==================== -->
+<div id="canvas-wrapper">
+  <canvas id="three-canvas"></canvas>
+</div>
+
+<!-- labels overlay -->
+<canvas id="label-canvas"></canvas>
+
+<div class="vignette"></div>
+
+<!-- ==================== HEADER ==================== -->
+<header>
+  <div class="logo">
+    <div class="logo-icon"></div>
+    <div>
+      <div class="logo-text">GeoSolid</div>
+      <div class="logo-sub">Geometria Espacial</div>
+    </div>
+  </div>
+  <div class="header-controls">
+    <button class="btn active" id="btn-study">Modo Estudo</button>
+    <button class="btn" id="btn-free">Modo Livre</button>
+    <button class="btn" id="btn-labels">Ocultar Nomes</button>
+    <button class="btn" id="btn-curiosidades">Curiosidades</button>
+  </div>
+</header>
+
+<!-- ==================== MODE BADGE ==================== -->
+<div id="mode-badge">● Modo Estudo — clique nas partes para explorar</div>
+
+<!-- ==================== PART LIST ==================== -->
+<div id="part-list"></div>
+
+<!-- ==================== INFO PANEL ==================== -->
+<div id="info-panel" class="hidden">
+  <div class="info-color-bar" id="info-bar"></div>
+  <div class="info-tag" id="info-tag"></div>
+  <div class="info-name" id="info-name"></div>
+  <div class="info-def"  id="info-def"></div>
+  <div class="info-section-title">Fórmula</div>
+  <div class="info-formula" id="info-formula"></div>
+  <div class="info-section-title">Exemplo Prático</div>
+  <div class="info-example" id="info-example"></div>
+</div>
+
+<!-- ==================== TOOLTIP ==================== -->
+<div id="tooltip"></div>
+
+<!-- ==================== CURIOSIDADES ==================== -->
+<div id="curiosidades">
+  <div class="cur-icon">💡</div>
+  <div style="flex:1">
+    <div class="cur-label">Curiosidade</div>
+    <div class="cur-text" id="cur-text"></div>
+  </div>
+  <button id="cur-prev">‹</button>
+  <button id="cur-next">›</button>
+</div>
+
+<!-- ==================== MAIN SCRIPT ==================== -->
+<script>
+/* =============================================
+   DADOS EDUCATIVOS
+============================================= */
+const PARTS = {
+  base: {
+    key: 'base',
+    label: 'Base',
+    color: '#f59e0b',
+    tag: 'Polígono',
+    name: 'Base da Pirâmide',
+    def: 'A base é o polígono que dá nome e forma à pirâmide. Em uma pirâmide quadrangular, a base é um quadrado. É a face que "assenta" a pirâmide no plano.',
+    formula: 'Área da Base (quadrado) = L²\nPerímetro = 4 × L',
+    example: 'Se o lado da base mede 6 cm:\nÁrea = 6² = 36 cm²\nPerímetro = 4 × 6 = 24 cm'
+  },
+  face: {
+    key: 'face',
+    label: 'Face Lateral',
+    color: '#3b82f6',
+    tag: 'Triângulo',
+    name: 'Faces Laterais',
+    def: 'As faces laterais são triângulos isósceles que ligam cada aresta da base ao vértice do topo. Uma pirâmide quadrangular possui 4 faces laterais.',
+    formula: 'Área de 1 face = (base × apótema) ÷ 2\nÁrea Lateral Total = Perímetro × Apótema ÷ 2',
+    example: 'Base = 6 cm, apótema = 5 cm:\nÁrea lateral total = (24 × 5) ÷ 2 = 60 cm²'
+  },
+  vertex: {
+    key: 'vertex',
+    label: 'Vértice',
+    color: '#ec4899',
+    tag: 'Ponto',
+    name: 'Vértice (Ápice)',
+    def: 'O vértice é o ponto mais alto da pirâmide, onde todas as faces laterais se encontram. Também chamado de ápice, é o ponto oposto à base.',
+    formula: 'O ápice define a altura H:\nH = distância do vértice ao centro da base',
+    example: 'Se o vértice está a 8 cm acima da base, então H = 8 cm — usado no cálculo do volume!'
+  },
+  edge: {
+    key: 'edge',
+    label: 'Arestas',
+    color: '#22d3ee',
+    tag: 'Segmento',
+    name: 'Arestas',
+    def: 'As arestas são os segmentos de reta que formam os lados das faces. Uma pirâmide quadrangular possui 8 arestas: 4 da base e 4 laterais (chamadas arestas laterais ou arestas do vértice).',
+    formula: 'Aresta lateral (l):\nl = √(apótema² + (L/2)²)',
+    example: 'Apótema = 5 cm, L/2 = 3 cm:\nl = √(25 + 9) = √34 ≈ 5,83 cm'
+  },
+  height: {
+    key: 'height',
+    label: 'Altura',
+    color: '#a78bfa',
+    tag: 'Medida',
+    name: 'Altura da Pirâmide',
+    def: 'A altura é o segmento perpendicular que vai do vértice ao centro da base. É fundamental para calcular o volume. Em pirâmides regulares, cai exatamente no centro do polígono da base.',
+    formula: 'Volume = (Área da Base × Altura) ÷ 3\nV = (L² × H) ÷ 3',
+    example: 'Base 6 cm, Altura 8 cm:\nV = (36 × 8) ÷ 3 = 96 cm³'
+  },
+  apothem: {
+    key: 'apothem',
+    label: 'Apótema',
+    color: '#34d399',
+    tag: 'Segmento',
+    name: 'Apótema da Pirâmide',
+    def: 'O apótema da pirâmide é o segmento que vai do vértice até o ponto médio de uma aresta da base, medido pela face lateral. Não confunda com o apótema da base (que é interno ao polígono).',
+    formula: 'Apótema (a):\na = √(H² + (L/2)²)',
+    example: 'Altura H = 8 cm, L/2 = 3 cm:\na = √(64 + 9) = √73 ≈ 8,54 cm'
+  }
+};
+
+const CURIOSIDADES = [
+  '🏛️ As pirâmides do Egito são quadrangulares regulares. A Grande Pirâmide de Gizé tem base de ~230 m e altura original de ~146 m!',
+  '🔺 O matemático grego Euclides provou que o volume de qualquer pirâmide é sempre 1/3 do prisma de mesma base e altura.',
+  '✨ A palavra "pirâmide" vem do grego "pyramis", que pode ter origem no termo egípcio para "obelisco" ou "pão de formato triangular".',
+  '🌐 Pirâmides existem em várias culturas: Maias no México, Nubians no Sudão e até pirâmides de vidro em museus modernos!',
+  '📐 A razão entre a área lateral e a área da base de uma pirâmide perfeita pode ser igual ao número áureo φ ≈ 1,618.',
+  '🧮 Arquimedes usou o método da exaustão para calcular volumes de pirâmides 2000 anos antes do Cálculo Integral existir!',
+  '🗺️ A pirâmide do Louvre em Paris tem exatamente 666 painéis de vidro — embora a lenda seja um mito; o real é 673 losangos e triângulos.',
+  '📦 Uma pirâmide quadrangular cabe exatamente 3 vezes dentro de um cubo de mesma base e altura. Por isso V = base × altura ÷ 3!'
+];
+
+/* =============================================
+   SETUP THREE.JS
+============================================= */
+const canvas = document.getElementById('three-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setClearColor(0x080c14);
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+camera.position.set(0, 6, 14);
+camera.lookAt(0, 1, 0);
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  // label canvas
+  labelCanvas.width  = w;
+  labelCanvas.height = h;
+}
+
+/* =============================================
+   LIGHTING
+============================================= */
+const ambient = new THREE.AmbientLight(0x1a2a4a, 0.8);
+scene.add(ambient);
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+dirLight.position.set(8, 14, 8);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(2048, 2048);
+dirLight.shadow.camera.near = 0.1;
+dirLight.shadow.camera.far = 60;
+dirLight.shadow.camera.left = -12;
+dirLight.shadow.camera.right = 12;
+dirLight.shadow.camera.top = 12;
+dirLight.shadow.camera.bottom = -12;
+dirLight.shadow.bias = -0.001;
+scene.add(dirLight);
+
+// fill light (blue rim)
+const fillLight = new THREE.DirectionalLight(0x3060ff, 0.4);
+fillLight.position.set(-6, 4, -8);
+scene.add(fillLight);
+
+// point light (warm glow under apex)
+const pointLight = new THREE.PointLight(0xf59e0b, 0.6, 20);
+pointLight.position.set(0, 5, 0);
+scene.add(pointLight);
+
+/* =============================================
+   FLOOR GRID
+============================================= */
+const gridHelper = new THREE.GridHelper(30, 30, 0x1e3a5f, 0x0f2040);
+gridHelper.position.y = -0.01;
+scene.add(gridHelper);
+
+// floor plane (receives shadow)
+const floorGeo = new THREE.PlaneGeometry(40, 40);
+const floorMat = new THREE.MeshStandardMaterial({
+  color: 0x080c14, transparent: true, opacity: 0.8, roughness: 1
+});
+const floor = new THREE.Mesh(floorGeo, floorMat);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -0.02;
+floor.receiveShadow = true;
+scene.add(floor);
+
+/* =============================================
+   PYRAMID GEOMETRY
+============================================= */
+// Quadrangular pyramid: base 5×5, height 6
+const BASE = 5, H = 6;
+const H2 = BASE / 2;
+
+// Vertices
+const verts = [
+  new THREE.Vector3(-H2, 0,  H2), // 0 front-left
+  new THREE.Vector3( H2, 0,  H2), // 1 front-right
+  new THREE.Vector3( H2, 0, -H2), // 2 back-right
+  new THREE.Vector3(-H2, 0, -H2), // 3 back-left
+  new THREE.Vector3(  0, H,   0), // 4 apex
+];
+
+// ---- Base Mesh ----
+const baseGeo = new THREE.BufferGeometry();
+const basePos = new Float32Array([
+  ...verts[0].toArray(), ...verts[1].toArray(),
+  ...verts[2].toArray(), ...verts[3].toArray()
+]);
+baseGeo.setAttribute('position', new THREE.BufferAttribute(basePos, 3));
+baseGeo.setIndex([0,1,2, 0,2,3]);
+baseGeo.computeVertexNormals();
+
+const baseMat = new THREE.MeshStandardMaterial({
+  color: 0xf59e0b, transparent: true, opacity: 0.85,
+  roughness: 0.3, metalness: 0.2, side: THREE.DoubleSide
+});
+const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+baseMesh.castShadow = true; baseMesh.receiveShadow = true;
+baseMesh.userData = { partKey: 'base' };
+scene.add(baseMesh);
+
+// ---- Lateral Faces ----
+const faceColors = [0x3b82f6, 0x2563eb, 0x1d4ed8, 0x1e40af];
+const faceMeshes = [];
+const facePairs = [[0,1,4],[1,2,4],[2,3,4],[3,0,4]];
+
+facePairs.forEach((pair, i) => {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array([
+    ...verts[pair[0]].toArray(),
+    ...verts[pair[1]].toArray(),
+    ...verts[pair[2]].toArray()
+  ]);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setIndex([0,1,2]);
+  geo.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({
+    color: faceColors[i], transparent: true, opacity: 0.75,
+    roughness: 0.25, metalness: 0.3, side: THREE.DoubleSide
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.userData = { partKey: 'face' };
+  scene.add(mesh);
+  faceMeshes.push(mesh);
+});
+
+// ---- Wireframe edges ----
+const edgesGroup = new THREE.Group();
+const edgePairs = [[0,1],[1,2],[2,3],[3,0],[0,4],[1,4],[2,4],[3,4]];
+
+function makeLine(a, b, color) {
+  const geo = new THREE.BufferGeometry().setFromPoints([a, b]);
+  const mat = new THREE.LineBasicMaterial({ color, linewidth: 2 });
+  return new THREE.Line(geo, mat);
+}
+
+edgePairs.forEach(([a, b]) => {
+  const line = makeLine(verts[a], verts[b], 0x22d3ee);
+  line.userData = { partKey: 'edge' };
+  edgesGroup.add(line);
+});
+scene.add(edgesGroup);
+
+// ---- Vertex sphere (apex) ----
+const apexGeo = new THREE.SphereGeometry(0.18, 16, 16);
+const apexMat = new THREE.MeshStandardMaterial({
+  color: 0xec4899, emissive: 0xec4899, emissiveIntensity: 0.5,
+  roughness: 0.1, metalness: 0.5
+});
+const apexMesh = new THREE.Mesh(apexGeo, apexMat);
+apexMesh.position.copy(verts[4]);
+apexMesh.userData = { partKey: 'vertex' };
+scene.add(apexMesh);
+
+// corner spheres
+verts.slice(0,4).forEach(v => {
+  const sg = new THREE.SphereGeometry(0.10, 8, 8);
+  const sm = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x22d3ee, emissiveIntensity: 0.3 });
+  const sp = new THREE.Mesh(sg, sm);
+  sp.position.copy(v);
+  sp.userData = { partKey: 'edge' };
+  scene.add(sp);
+});
+
+// ---- Height line ----
+const heightLine = makeLine(
+  new THREE.Vector3(0, 0, 0),
+  new THREE.Vector3(0, H, 0),
+  0xa78bfa
+);
+heightLine.userData = { partKey: 'height' };
+
+// dashed style via material
+heightLine.material = new THREE.LineDashedMaterial({
+  color: 0xa78bfa, dashSize: 0.25, gapSize: 0.15, linewidth: 2
+});
+heightLine.computeLineDistances();
+scene.add(heightLine);
+
+// Height arrow (small cone)
+const arrowGeo = new THREE.ConeGeometry(0.08, 0.25, 8);
+const arrowMat = new THREE.MeshStandardMaterial({ color: 0xa78bfa, emissive: 0xa78bfa, emissiveIntensity: 0.4 });
+const arrowMesh = new THREE.Mesh(arrowGeo, arrowMat);
+arrowMesh.position.set(0, H - 0.12, 0);
+arrowMesh.userData = { partKey: 'height' };
+scene.add(arrowMesh);
+
+// ---- Apothem line (front face midpoint) ----
+const midFront = new THREE.Vector3(0, 0, H2); // midpoint of front edge
+const apothemLine = makeLine(verts[4], midFront, 0x34d399);
+apothemLine.userData = { partKey: 'apothem' };
+apothemLine.material = new THREE.LineDashedMaterial({
+  color: 0x34d399, dashSize: 0.2, gapSize: 0.12, linewidth: 2
+});
+apothemLine.computeLineDistances();
+scene.add(apothemLine);
+
+// small sphere at midpoint
+const apothemDotGeo = new THREE.SphereGeometry(0.1, 8, 8);
+const apothemDotMat = new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x34d399, emissiveIntensity: 0.4 });
+const apothemDot = new THREE.Mesh(apothemDotGeo, apothemDotMat);
+apothemDot.position.copy(midFront);
+apothemDot.userData = { partKey: 'apothem' };
+scene.add(apothemDot);
+
+// ---- Group to rotate ----
+const pyramid = new THREE.Group();
+pyramid.add(baseMesh, ...faceMeshes, edgesGroup, apexMesh,
+            heightLine, arrowMesh, apothemLine, apothemDot);
+scene.add(pyramid);
+pyramid.position.y = 0.02;
+
+/* =============================================
+   LABEL CANVAS (2D overlay for part names)
+============================================= */
+const labelCanvas = document.getElementById('label-canvas');
+const lctx = labelCanvas.getContext('2d');
+
+let showLabels = true;
+
+// 3D world positions for labels
+const labelPoints = {
+  base:    new THREE.Vector3(0, -0.3, 0),
+  face:    new THREE.Vector3(2.8, 2.5, 2.8),
+  vertex:  new THREE.Vector3(0, H + 0.5, 0),
+  edge:    new THREE.Vector3(3.1, 3.0, 0),
+  height:  new THREE.Vector3(0.4, H/2, 0),
+  apothem: new THREE.Vector3(1.2, H/2 + 0.5, H2 + 0.4),
+};
+
+const LABEL_COLORS = {
+  base: '#f59e0b', face: '#3b82f6', vertex: '#ec4899',
+  edge: '#22d3ee', height: '#a78bfa', apothem: '#34d399'
+};
+
+function worldToScreen(pos) {
+  // pos is in pyramid local space
+  const world = pos.clone();
+  pyramid.localToWorld(world);
+  world.project(camera);
+  return {
+    x: (world.x + 1) / 2 * window.innerWidth,
+    y: (-world.y + 1) / 2 * window.innerHeight
+  };
+}
+
+function drawLabels() {
+  lctx.clearRect(0, 0, labelCanvas.width, labelCanvas.height);
+  if (!showLabels) return;
+
+  lctx.font = '700 12px Outfit, sans-serif';
+  lctx.textBaseline = 'middle';
+
+  Object.entries(labelPoints).forEach(([key, pos]) => {
+    const sc = worldToScreen(pos);
+    const col = LABEL_COLORS[key];
+    const txt = PARTS[key].label;
+
+    // pill background
+    const w = lctx.measureText(txt).width + 20;
+    lctx.save();
+    lctx.globalAlpha = 0.82;
+    lctx.fillStyle = 'rgba(8,12,20,0.85)';
+    roundRect(lctx, sc.x - w/2, sc.y - 11, w, 22, 11);
+    lctx.fill();
+    lctx.strokeStyle = col;
+    lctx.lineWidth = 1.5;
+    lctx.stroke();
+    lctx.globalAlpha = 1;
+    lctx.fillStyle = col;
+    lctx.fillText(txt, sc.x - w/2 + 10, sc.y + 1);
+    lctx.restore();
+  });
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+/* =============================================
+   MOUSE ORBIT & ZOOM
+============================================= */
+let isDragging = false;
+let prevMouse = { x: 0, y: 0 };
+let rotX = 0.3, rotY = 0.5;
+let autoRotate = true;
+let zoomDist = 14;
+
+document.addEventListener('mousedown', e => {
+  if (e.target.closest('button, #part-list, #info-panel, #curiosidades, header')) return;
+  isDragging = true;
+  prevMouse = { x: e.clientX, y: e.clientY };
+  autoRotate = false;
+});
+document.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  const dx = e.clientX - prevMouse.x;
+  const dy = e.clientY - prevMouse.y;
+  rotY += dx * 0.008;
+  rotX += dy * 0.008;
+  rotX = Math.max(-1.2, Math.min(1.2, rotX));
+  prevMouse = { x: e.clientX, y: e.clientY };
+});
+document.addEventListener('mouseup', () => { isDragging = false; });
+document.addEventListener('wheel', e => {
+  zoomDist += e.deltaY * 0.01;
+  zoomDist = Math.max(6, Math.min(28, zoomDist));
+}, { passive: true });
+
+// Touch
+let lastTouch = null;
+document.addEventListener('touchstart', e => {
+  if (e.target.closest('button, #part-list, #info-panel, #curiosidades, header')) return;
+  lastTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  autoRotate = false;
+});
+document.addEventListener('touchmove', e => {
+  if (!lastTouch) return;
+  const dx = e.touches[0].clientX - lastTouch.x;
+  const dy = e.touches[0].clientY - lastTouch.y;
+  rotY += dx * 0.01;
+  rotX += dy * 0.01;
+  rotX = Math.max(-1.2, Math.min(1.2, rotX));
+  lastTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+});
+document.addEventListener('touchend', () => { lastTouch = null; });
+
+/* =============================================
+   RAYCASTING — click/hover detection
+============================================= */
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+const tooltip = document.getElementById('tooltip');
+let hoveredKey = null;
+let studyMode = true;
+
+const clickables = [baseMesh, ...faceMeshes, apexMesh, arrowMesh, apothemDot];
+const lineClickables = [heightLine, apothemLine, ...edgesGroup.children];
+
+function updateMouse(e) {
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+}
+
+document.addEventListener('mousemove', e => {
+  if (!studyMode) return;
+  updateMouse(e);
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(clickables);
+  if (hits.length > 0) {
+    const key = hits[0].object.userData.partKey;
+    hoveredKey = key;
+    tooltip.style.opacity = '1';
+    tooltip.style.left = (e.clientX + 14) + 'px';
+    tooltip.style.top  = (e.clientY - 10) + 'px';
+    tooltip.style.color = LABEL_COLORS[key];
+    tooltip.textContent = PARTS[key].label;
+    document.body.style.cursor = 'pointer';
+  } else {
+    hoveredKey = null;
+    tooltip.style.opacity = '0';
+    document.body.style.cursor = 'default';
+  }
+});
+
+document.addEventListener('click', e => {
+  if (!studyMode) return;
+  if (e.target.closest('button, #part-list, #info-panel, #curiosidades, header')) return;
+  updateMouse(e);
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(clickables);
+  if (hits.length > 0) {
+    selectPart(hits[0].object.userData.partKey);
+  }
+});
+
+/* =============================================
+   SELECT PART
+============================================= */
+let selectedKey = null;
+
+function selectPart(key) {
+  selectedKey = key;
+  updateInfoPanel(key);
+  highlightPart(key);
+  updateChips();
+}
+
+function highlightPart(key) {
+  // reset all
+  baseMesh.material.emissive.set(0x000000);
+  baseMesh.material.emissiveIntensity = 0;
+  baseMesh.material.opacity = key === 'base' ? 1 : 0.5;
+
+  faceMeshes.forEach(m => {
+    m.material.emissive.set(key === 'face' ? 0x3b82f6 : 0x000000);
+    m.material.emissiveIntensity = key === 'face' ? 0.5 : 0;
+    m.material.opacity = key === 'face' ? 0.95 : (key ? 0.4 : 0.75);
+  });
+
+  apexMesh.material.emissiveIntensity = key === 'vertex' ? 1 : 0.5;
+  apexMesh.material.opacity = 1;
+
+  edgesGroup.children.forEach(c => {
+    c.material.color.set(key === 'edge' ? 0x22d3ee : (key ? 0x0a2040 : 0x22d3ee));
+    if (c.material.linewidth !== undefined) c.material.linewidth = key === 'edge' ? 3 : 1;
+  });
+
+  heightLine.material.color.set(key === 'height' ? 0xa78bfa : (key ? 0x1a0a40 : 0xa78bfa));
+  arrowMesh.material.emissiveIntensity = key === 'height' ? 1 : 0.4;
+
+  apothemLine.material.color.set(key === 'apothem' ? 0x34d399 : (key ? 0x0a2a20 : 0x34d399));
+  apothemDot.material.emissiveIntensity = key === 'apothem' ? 1 : 0.4;
+
+  if (key === 'base') {
+    baseMesh.material.emissive.set(0xf59e0b);
+    baseMesh.material.emissiveIntensity = 0.35;
+  }
+}
+
+function resetHighlight() {
+  selectedKey = null;
+  highlightPart(null);
+  document.getElementById('info-panel').classList.add('hidden');
+  updateChips();
+}
+
+/* =============================================
+   INFO PANEL
+============================================= */
+function updateInfoPanel(key) {
+  const p = PARTS[key];
+  const panel = document.getElementById('info-panel');
+  document.getElementById('info-bar').style.background = p.color;
+  document.getElementById('info-tag').textContent = p.tag;
+  document.getElementById('info-tag').style.background = p.color + '22';
+  document.getElementById('info-tag').style.color = p.color;
+  document.getElementById('info-name').textContent = p.name;
+  document.getElementById('info-def').textContent = p.def;
+  document.getElementById('info-formula').textContent = p.formula;
+  document.getElementById('info-example').textContent = p.example;
+  panel.classList.remove('hidden');
+}
+
+/* =============================================
+   PART LIST CHIPS
+============================================= */
+const partList = document.getElementById('part-list');
+
+Object.values(PARTS).forEach(p => {
+  const chip = document.createElement('div');
+  chip.className = 'part-chip';
+  chip.dataset.key = p.key;
+  chip.innerHTML = `<div class="dot" style="background:${p.color}"></div>${p.label}`;
+  chip.style.borderColor = p.color + '44';
+  chip.addEventListener('click', () => {
+    if (selectedKey === p.key) { resetHighlight(); return; }
+    selectPart(p.key);
+  });
+  partList.appendChild(chip);
+});
+
+function updateChips() {
+  document.querySelectorAll('.part-chip').forEach(c => {
+    const k = c.dataset.key;
+    c.classList.toggle('active', k === selectedKey);
+    c.style.background = k === selectedKey
+      ? PARTS[k].color + '22'
+      : 'var(--surface)';
+    c.style.borderColor = k === selectedKey
+      ? PARTS[k].color
+      : PARTS[k].color + '44';
+  });
+}
+
+/* =============================================
+   BUTTONS
+============================================= */
+document.getElementById('btn-study').addEventListener('click', () => {
+  studyMode = true;
+  document.getElementById('btn-study').classList.add('active');
+  document.getElementById('btn-free').classList.remove('active');
+  document.getElementById('mode-badge').textContent = '● Modo Estudo — clique nas partes para explorar';
+  autoRotate = false;
+});
+
+document.getElementById('btn-free').addEventListener('click', () => {
+  studyMode = false;
+  resetHighlight();
+  document.getElementById('btn-free').classList.add('active');
+  document.getElementById('btn-study').classList.remove('active');
+  document.getElementById('mode-badge').textContent = '● Modo Livre — arraste para girar';
+  autoRotate = true;
+});
+
+document.getElementById('btn-labels').addEventListener('click', function() {
+  showLabels = !showLabels;
+  this.textContent = showLabels ? 'Ocultar Nomes' : 'Mostrar Nomes';
+});
+
+const curPanel = document.getElementById('curiosidades');
+document.getElementById('btn-curiosidades').addEventListener('click', function() {
+  curPanel.classList.toggle('hidden');
+  this.textContent = curPanel.classList.contains('hidden') ? 'Curiosidades' : 'Fechar';
+});
+
+/* =============================================
+   CURIOSIDADES
+============================================= */
+let curIdx = 0;
+const curText = document.getElementById('cur-text');
+
+function showCur() {
+  curText.style.opacity = '0';
+  setTimeout(() => {
+    curText.textContent = CURIOSIDADES[curIdx];
+    curText.style.opacity = '1';
+  }, 150);
+}
+curText.style.transition = 'opacity .15s';
+showCur();
+
+document.getElementById('cur-prev').addEventListener('click', () => {
+  curIdx = (curIdx - 1 + CURIOSIDADES.length) % CURIOSIDADES.length;
+  showCur();
+});
+document.getElementById('cur-next').addEventListener('click', () => {
+  curIdx = (curIdx + 1) % CURIOSIDADES.length;
+  showCur();
+});
+
+// auto-advance every 8s
+setInterval(() => {
+  if (!curPanel.classList.contains('hidden')) {
+    curIdx = (curIdx + 1) % CURIOSIDADES.length;
+    showCur();
+  }
+}, 8000);
+
+/* =============================================
+   ANIMATION LOOP
+============================================= */
+let t = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  t += 0.016;
+
+  // auto-rotate
+  if (autoRotate) {
+    rotY += 0.005;
+  }
+
+  // apply rotation via camera orbit
+  const r = zoomDist;
+  camera.position.x = r * Math.sin(rotY) * Math.cos(rotX);
+  camera.position.y = r * Math.sin(rotX) + 2;
+  camera.position.z = r * Math.cos(rotY) * Math.cos(rotX);
+  camera.lookAt(0, 2, 0);
+
+  // gentle pulse on selected
+  if (selectedKey === 'vertex') {
+    apexMesh.material.emissiveIntensity = 0.5 + 0.5 * Math.sin(t * 4);
+  }
+  if (selectedKey === 'height') {
+    arrowMesh.material.emissiveIntensity = 0.4 + 0.6 * Math.abs(Math.sin(t * 3));
+  }
+
+  // pointLight float
+  pointLight.position.y = 5 + Math.sin(t * 0.8) * 0.5;
+
+  renderer.render(scene, camera);
+  drawLabels();
+}
+
+/* =============================================
+   INIT
+============================================= */
+resize();
+window.addEventListener('resize', resize);
+animate();
+</script>
+</body>
+</html>
